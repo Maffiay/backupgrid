@@ -57,7 +57,7 @@ Open **http://localhost:8080** to inspect a realistic 30-day multi-vendor fleet 
 
 BackupGrid is **MIT Open-Core**. Every core monitoring and silent-failure feature is free forever with unlimited jobs.
 
-| Capability | Community Core (MIT — Free) | Pro Offline Lifetime (`$29` Solo / `$39` MSP) |
+| Capability | Community Core (MIT — Free) | Pro Offline Lifetime (`¥108` / ~$15 Single · `¥198` / ~$27 All-5 Suite) |
 |---|---|---|
 | Unlimited Backup Jobs & 30-Day Compliance Heatmap | Yes | Yes |
 | Built-in RFC 5321 SMTP Sink (`:2525`) + `/ping/:token` + Webhooks | Yes | Yes |
@@ -70,6 +70,13 @@ BackupGrid is **MIT Open-Core**. Every core monitoring and silent-failure featur
 | Custom Vendor Regex Parser Studio | — | Yes |
 | White-Label MSP Branding | — | Yes |
 | License Verification | None | **100% Offline ES256 (Zero Phone-Home)** |
+
+### Get Your Offline ES256 Pro License (One-Time, Zero Subscriptions)
+
+- **[Single Tool Lifetime Pro License (`¥108` / ~$15 USD one-time — WeChat Pay / Alipay via mbd.pub)](https://mbd.pub/o/bread/YZaZmZ1ubQ==)** — fill in your team name & email in the pre-checkout form to receive your signed offline `ES256` key for BackupGrid (zero subscriptions, zero phone-home).
+- **[All-5 Full-Stack DevOps Pro Suite (`¥198` / ~$27 USD one-time — Save 63%)](https://mbd.pub/o/bread/YZaZmZ1vZA==)** — one lifetime ES256 bundle unlocking **BackupGrid + MetricGuard v1.1 + PayPageGuard + RunnerBillGuard + ChronoLedger**.
+- **Global USD / PayPal / Invoice Buyers**: Prefer USD PayPal or a direct company invoice? Email [`yao542223031@gmail.com`](mailto:yao542223031@gmail.com) with your team name and selected license for direct offline `ES256` key fulfillment.
+- *(Optional Companion)*: Pair with the **[3-in-1 Engineering Audit AI Skills Pack (`¥79`)](https://mbd.pub/o/bread/YZaZmZ1rZw==)** (API Sunset Auditor + PR Security Gate + Unit-Test Scaffolder).
 
 ---
 
