@@ -1,0 +1,33 @@
+{
+  "name": "backupgrid",
+  "version": "1.0.0",
+  "description": "Zero-dependency, single-container self-hosted multi-vendor backup audit grid, built-in SMTP report parser, and silent-failure size-anomaly monitor.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "bin": {
+    "backupgrid": "./bin/backupgrid.mjs"
+  },
+  "scripts": {
+    "start": "node ./bin/backupgrid.mjs",
+    "demo": "node ./bin/backupgrid.mjs --demo",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "self-hosted",
+    "backup-monitoring",
+    "backupradar-alternative",
+    "sqlite",
+    "proxmox",
+    "veeam",
+    "synology",
+    "restic",
+    "borg",
+    "duplicati",
+    "msp",
+    "homelab"
+  ],
+  "dependencies": {}
+}

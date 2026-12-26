@@ -1,0 +1,32 @@
+services:
+  backupgrid:
+    build: .
+    image: backupgrid:latest
+    container_name: backupgrid
+    restart: unless-stopped
+    ports:
+      - "8080:8080"   # Web UI, REST API & /ping/:token webhook receiver
+      - "2525:2525"   # Built-in SMTP report sink (point Veeam / Proxmox / Synology here)
+    volumes:
+      - ./data:/data  # Single SQLite database file (backupgrid.db)
+    environment:
+      - PORT=8080
+      - SMTP_PORT=2525
+      - BACKUPGRID_DATA_DIR=/data
+      # Optional: protect dashboard & write API with a bearer/header token
+      # - BACKUPGRID_ADMIN_TOKEN=change-me-to-a-long-random-secret
+      # Optional: auto-create job rows when unknown backup emails hit SMTP :2525
+      - BACKUPGRID_AUTO_DISCOVER_SMTP=true
+      # Optional: set true for a pre-populated 30-day multi-vendor sample fleet
+      - BACKUPGRID_DEMO_SEED=false
+      # Optional: paste offline ES256 Pro license key (zero phone-home)
+      # - BACKUPGRID_LICENSE_KEY=BGPRO1....
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
