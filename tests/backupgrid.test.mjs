@@ -8,6 +8,9 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 
+import { execFileSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { createConsistentSnapshot } from '../src/db.mjs';
 import { parseBackupReport, parseRawEmail, parseSizeToBytes, parseDurationToSec } from '../src/parsers.mjs';
 import { evaluateRunAnomalies, sweepMissedJobs } from '../src/anomaly.mjs';
 import { verifyOfflineLicense, BACKUPGRID_PUBLIC_KEY_PEM } from '../src/license.mjs';
@@ -370,5 +373,57 @@ test('5. Security & Public Repo Hygiene Audit: SSRF guard, zero secrets, zero CD
     if (rel.startsWith('public' + path.sep)) {
       assert.doesNotMatch(content, /https?:\/\/(?:cdn|fonts\.googleapis|unpkg|jsdelivr|cdnjs)/i, `External CDN found in ${rel}`);
     }
+  }
+});
+
+test('7. Online WAL-safe snapshot (backupgrid snapshot) captures live uncommitted-to-main-file WAL rows into a standalone DB', async () => {
+  const dir = makeTempDir();
+  const srcPath = path.join(dir, 'backupgrid.db');
+  const naiveCopyPath = path.join(dir, 'naive-only-db.db');
+  const snapPath = path.join(dir, 'online-snapshot.db');
+  const cliSnapPath = path.join(dir, 'cli-snapshot.db');
+
+  const liveDb = new DatabaseSync(srcPath);
+  try {
+    // Reproduce the exact live WAL sidecar caveat: wal_autocheckpoint=0 keeps new schema + 200 rows solely in -wal
+    liveDb.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA wal_autocheckpoint = 0;
+      CREATE TABLE runs (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL);
+    `);
+    const ins = liveDb.prepare('INSERT INTO runs (label) VALUES (?)');
+    for (let i = 0; i < 200; i++) ins.run(`run-${i}`);
+
+    // Confirm WAL file holds the live commits while main .db alone is incomplete
+    assert.ok(fs.existsSync(`${srcPath}-wal`), 'Expected live -wal sidecar');
+    assert.ok(fs.statSync(`${srcPath}-wal`).size > 0, 'Expected non-empty -wal sidecar');
+
+    // Naive byte-for-byte copy of only backupgrid.db misses the WAL-resident table/rows
+    fs.copyFileSync(srcPath, naiveCopyPath);
+    const naiveDb = new DatabaseSync(naiveCopyPath, { readOnly: true });
+    assert.throws(() => naiveDb.prepare('SELECT COUNT(*) FROM runs').get(), /no such table/i);
+    naiveDb.close();
+
+    // 1. Programmatic createConsistentSnapshot from a separate connection while liveDb stays open
+    const res = await createConsistentSnapshot(srcPath, snapPath);
+    assert.ok(res.sizeBytes > 0);
+    assert.equal(fs.existsSync(`${snapPath}-wal`), false, 'Snapshot must be self-contained without -wal');
+    const verify1 = new DatabaseSync(snapPath, { readOnly: true });
+    assert.equal(verify1.prepare('SELECT COUNT(*) AS c FROM runs').get().c, 200);
+    verify1.close();
+
+    // 2. CLI `backupgrid snapshot` subprocess while liveDb stays open
+    const cliOut = execFileSync(
+      process.execPath,
+      [path.join(PUBLIC_REPO_ROOT, 'bin/backupgrid.mjs'), 'snapshot', cliSnapPath, '--data-dir', dir],
+      { encoding: 'utf8' }
+    );
+    assert.match(cliOut, /Consistent SQLite snapshot written/i);
+    const verify2 = new DatabaseSync(cliSnapPath, { readOnly: true });
+    assert.equal(verify2.prepare('SELECT COUNT(*) AS c FROM runs').get().c, 200);
+    verify2.close();
+  } finally {
+    liveDb.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

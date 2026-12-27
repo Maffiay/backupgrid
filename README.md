@@ -84,6 +84,24 @@ BackupGrid is **MIT Open-Core**. Every core monitoring and silent-failure featur
 
 ---
 
+## Backing Up BackupGrid Itself (SQLite WAL Safe Snapshots)
+
+Because BackupGrid runs SQLite in **WAL mode** (`PRAGMA journal_mode = WAL`), committed writes can live in `backupgrid.db-wal` until checkpointed. **Never back up a live instance by copying only `backupgrid.db`** — a naive file copy can miss recent runs or produce an unreadable partial copy.
+
+Use the built-in online snapshot command (powered by Node 24's native `node:sqlite` `backup()` API), which writes a consistent, self-contained single `.db` file atomically while BackupGrid stays online:
+
+```bash
+# Local Node 24+
+node bin/backupgrid.mjs snapshot ./backups/backupgrid-snapshot.db --data-dir ./data
+
+# Running Docker container
+docker exec backupgrid node bin/backupgrid.mjs snapshot /data/backupgrid-snapshot.db --data-dir /data
+```
+
+If you prefer filesystem/volume snapshots instead, either capture `backupgrid.db`, `backupgrid.db-wal`, and `backupgrid.db-shm` from the same atomic point-in-time snapshot, or stop BackupGrid cleanly first (graceful shutdown runs `PRAGMA wal_checkpoint(TRUNCATE)` automatically).
+
+---
+
 ## Development & Tests
 
 ```bash

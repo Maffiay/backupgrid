@@ -1,14 +1,21 @@
 #!/usr/bin/env node
 import path from 'node:path';
 import { startBackupGrid } from '../src/server.mjs';
+import { createConsistentSnapshot } from '../src/db.mjs';
 
 const args = process.argv.slice(2);
+const subcommand = args[0] && !args[0].startsWith('-') ? args[0] : '';
 
 if (args.includes('--help') || args.includes('-h')) {
-  console.log(`BackupGrid v1.0.0 — Self-Hosted Multi-Vendor Backup Audit Grid
+  console.log(`BackupGrid v1.1.0 — Self-Hosted Multi-Vendor Backup Audit Grid
 
 Usage:
   backupgrid [options]
+  backupgrid snapshot <dest.db> [--data-dir <path>]
+
+Commands:
+  snapshot <dest.db>    Take a consistent, single-file online SQLite backup while
+                        BackupGrid is running (WAL-safe via node:sqlite backup())
 
 Options:
   --port <num>          HTTP Web UI & API port (default: $PORT or 8080)
@@ -16,6 +23,7 @@ Options:
   --smtp-port <num>     Built-in SMTP report sink port, 0 to disable (default: $SMTP_PORT or 2525)
   --smtp-host <addr>    SMTP bind host (default: $SMTP_HOST or 0.0.0.0)
   --data-dir <path>     SQLite data directory (default: $BACKUPGRID_DATA_DIR or ./data)
+  --out <path>          Output file path for \`backupgrid snapshot\`
   --demo                Seed realistic 30-day multi-vendor demo fleet if database is empty
   --version, -v         Print version
   --help, -h            Show this help
@@ -24,13 +32,27 @@ Options:
 }
 
 if (args.includes('--version') || args.includes('-v')) {
-  console.log('1.0.0');
+  console.log('1.1.0');
   process.exit(0);
 }
 
 function argVal(flag) {
   const i = args.indexOf(flag);
   return i >= 0 && args[i + 1] ? args[i + 1] : undefined;
+}
+
+if (subcommand === 'snapshot') {
+  const dataDir = path.resolve(argVal('--data-dir') ?? process.env.BACKUPGRID_DATA_DIR ?? './data');
+  const positionalOut = args[1] && !args[1].startsWith('-') ? args[1] : undefined;
+  const outPath = argVal('--out') ?? positionalOut;
+  if (!outPath) {
+    console.error('[BackupGrid] Usage: backupgrid snapshot <dest.db> [--data-dir <path>]');
+    process.exit(2);
+  }
+  const srcDb = path.join(dataDir, 'backupgrid.db');
+  const res = await createConsistentSnapshot(srcDb, outPath);
+  console.log(`[BackupGrid] Consistent SQLite snapshot written: ${res.destPath} (${res.sizeBytes} bytes, ${res.totalPages} pages)`);
+  process.exit(0);
 }
 
 const port = Number(argVal('--port') ?? process.env.PORT ?? 8080);

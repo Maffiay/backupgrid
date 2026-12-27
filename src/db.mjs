@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, backup as sqliteBackup } from 'node:sqlite';
 
 export function createDatabase(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -132,6 +132,58 @@ export function createDatabase(dataDir) {
   }
 
   return { db, dbPath };
+}
+
+export function checkpointWalTruncate(db) {
+  try {
+    const row = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+    return {
+      busy: Number(row?.busy ?? 0),
+      log: Number(row?.log ?? 0),
+      checkpointed: Number(row?.checkpointed ?? 0)
+    };
+  } catch {
+    return { busy: -1, log: 0, checkpointed: 0 };
+  }
+}
+
+export async function createConsistentSnapshot(sourceDbOrPath, destPath) {
+  if (!destPath || !String(destPath).trim()) {
+    throw new Error('Snapshot destination path is required.');
+  }
+  const resolvedDest = path.resolve(String(destPath));
+  let ownDb = false;
+  let db = sourceDbOrPath;
+
+  if (typeof sourceDbOrPath === 'string') {
+    const resolvedSrc = path.resolve(sourceDbOrPath);
+    if (!fs.existsSync(resolvedSrc)) {
+      throw new Error(`Source SQLite database not found: ${resolvedSrc}`);
+    }
+    if (resolvedSrc.toLowerCase() === resolvedDest.toLowerCase()) {
+      throw new Error('Snapshot destination must be different from the live SQLite database path.');
+    }
+    db = new DatabaseSync(resolvedSrc);
+    db.exec('PRAGMA busy_timeout = 5000;');
+    ownDb = true;
+  }
+
+  fs.mkdirSync(path.dirname(resolvedDest), { recursive: true });
+  const tmpPath = `${resolvedDest}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    const totalPages = await sqliteBackup(db, tmpPath);
+    if (fs.existsSync(resolvedDest)) fs.rmSync(resolvedDest, { force: true });
+    fs.renameSync(tmpPath, resolvedDest);
+    const sizeBytes = fs.statSync(resolvedDest).size;
+    return { destPath: resolvedDest, totalPages, sizeBytes };
+  } catch (err) {
+    try { fs.rmSync(tmpPath, { force: true }); } catch {}
+    throw err;
+  } finally {
+    if (ownDb) {
+      try { db.close(); } catch {}
+    }
+  }
 }
 
 export function generateJobToken() {

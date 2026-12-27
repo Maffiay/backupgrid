@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDatabase, generateJobToken, slugify, getSetting, setSetting, buildComplianceMatrix } from './db.mjs';
+import { createDatabase, checkpointWalTruncate, generateJobToken, slugify, getSetting, setSetting, buildComplianceMatrix } from './db.mjs';
 import { verifyOfflineLicense, hasProFeature, proGateError, PRO_FEATURES } from './license.mjs';
 import { BUILTIN_VENDORS, parseBackupReport, parseRawEmail } from './parsers.mjs';
 import { ingestRun, sweepMissedJobs } from './anomaly.mjs';
@@ -734,6 +734,7 @@ export async function startBackupGrid({
       sseClients.clear();
       if (smtpHandle) await smtpHandle.close();
       await new Promise((r) => server.close(() => r()));
+      checkpointWalTruncate(db);
       db.close();
     }
   };
