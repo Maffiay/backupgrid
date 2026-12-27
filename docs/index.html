@@ -1,0 +1,2408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BackupGrid — Live Control-Plane Demo &amp; Silent-Failure Simulator</title>
+  <meta name="description" content="Interactive BackupGrid control-plane demo: simulate 0 KB exit-0 silent dumps, missed deadman heartbeats, and 85% archive shrinkage across SMTP, HTTP Webhook, and S3/R2 collectors.">
+  <meta name="theme-color" content="#090d16">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2310b981'/%3E%3Cstop offset='100%25' stop-color='%230ea5e9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='%23090d16'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='url(%23g)' stroke-width='3'/%3E%3Crect x='14' y='16' width='10' height='32' rx='3' fill='%2310b981'/%3E%3Crect x='27' y='24' width='10' height='24' rx='3' fill='%2338bdf8'/%3E%3Crect x='40' y='34' width='10' height='14' rx='3' fill='%23a855f7'/%3E%3Ccircle cx='45' cy='21' r='5' fill='%23ef4444'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #070b13;
+      --bg-surface: #0d1321;
+      --bg-card: #121a2b;
+      --bg-card-2: #162035;
+      --bg-inset: #080d17;
+      --border: #1f2c44;
+      --border-strong: #2f4264;
+      --text: #f1f5f9;
+      --text-soft: #cbd5e1;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --emerald: #10b981;
+      --emerald-bright: #34d399;
+      --emerald-bg: rgba(16, 185, 129, 0.13);
+      --sky: #38bdf8;
+      --sky-bg: rgba(56, 189, 248, 0.12);
+      --violet: #a855f7;
+      --violet-bright: #d8b4fe;
+      --violet-bg: rgba(168, 85, 247, 0.16);
+      --orange: #f97316;
+      --orange-bright: #fdba74;
+      --orange-bg: rgba(249, 115, 22, 0.16);
+      --amber: #f59e0b;
+      --amber-bright: #fcd34d;
+      --amber-bg: rgba(245, 158, 11, 0.16);
+      --red: #ef4444;
+      --red-bright: #fca5a5;
+      --red-bg: rgba(239, 68, 68, 0.16);
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      max-width: 100%;
+      overflow-x: hidden;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(16, 185, 129, 0.13), transparent 70%),
+        linear-gradient(rgba(31, 44, 68, 0.22) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(31, 44, 68, 0.22) 1px, transparent 1px);
+      background-size: 100% 100%, 40px 40px, 40px 40px;
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--emerald-bright); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    button, input, select { font-family: inherit; font-size: 13px; }
+    code, pre { font-family: var(--mono); }
+
+    /* Top Navigation */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(7, 11, 19, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(14, 165, 233, 0.18));
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.18);
+    }
+    .brand-name {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .brand-sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .pill-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 99px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text-soft);
+      white-space: nowrap;
+    }
+    .pill-badge.live {
+      border-color: rgba(16, 185, 129, 0.45);
+      background: var(--emerald-bg);
+      color: var(--emerald-bright);
+    }
+    .dot-pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+      flex-shrink: 0;
+    }
+    .top-nav-links {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card-2);
+      color: var(--text);
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .btn:hover {
+      background: #1d2a45;
+      border-color: #46608f;
+      text-decoration: none;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: var(--emerald);
+      border-color: var(--emerald);
+      color: #031710;
+      font-weight: 700;
+    }
+    .btn-primary:hover {
+      background: #14cf91;
+      border-color: #14cf91;
+      color: #031710;
+    }
+    .btn-sm { padding: 6px 11px; font-size: 12px; }
+    .btn-ghost {
+      background: transparent;
+      border-color: var(--border);
+      color: var(--text-soft);
+    }
+    .btn-ghost:hover {
+      background: var(--bg-card);
+      color: var(--text);
+    }
+
+    /* Layout Container */
+    .wrap {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 26px 24px 56px;
+    }
+
+    /* Editorial SRE Hero */
+    .hero {
+      display: grid;
+      grid-template-columns: 1.42fr 0.58fr;
+      gap: 20px;
+      align-items: stretch;
+      margin-bottom: 22px;
+    }
+    .hero-main {
+      background: linear-gradient(155deg, rgba(18, 26, 43, 0.96), rgba(13, 19, 33, 0.92));
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px 26px;
+      position: relative;
+      overflow: hidden;
+      min-width: 0;
+    }
+    .hero-main::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--emerald), var(--sky), var(--violet));
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--emerald-bright);
+      margin-bottom: 10px;
+    }
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: clamp(23px, 2.85vw, 33px);
+      line-height: 1.18;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+    }
+    .hero h1 .hl-danger {
+      color: var(--violet-bright);
+      font-family: var(--mono);
+      font-size: 0.92em;
+      background: var(--violet-bg);
+      padding: 1px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(168, 85, 247, 0.35);
+    }
+    .hero-lead {
+      margin: 0 0 16px;
+      color: var(--text-soft);
+      font-size: 14.5px;
+      max-width: 72ch;
+    }
+    .hero-specs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .spec-chip {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 4px 10px;
+    }
+    .spec-chip strong { color: var(--text); }
+
+    .hero-terminal {
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+    }
+    .term-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: rgba(18, 26, 43, 0.85);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .term-dots { display: flex; gap: 6px; }
+    .term-dots span {
+      width: 9px; height: 9px; border-radius: 50%; display: inline-block;
+    }
+    .term-body {
+      padding: 14px 15px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.6;
+      color: var(--text-soft);
+      flex: 1;
+      overflow-x: auto;
+    }
+    .term-line { white-space: pre-wrap; word-break: break-word; margin-bottom: 4px; }
+    .t-dim { color: var(--text-dim); }
+    .t-ok { color: var(--emerald-bright); }
+    .t-sky { color: var(--sky); }
+    .t-vio { color: var(--violet-bright); }
+    .t-red { color: var(--red-bright); }
+    .t-org { color: var(--orange-bright); }
+
+    /* Incident Simulation Control Deck */
+    .sim-deck {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+    .sim-deck-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .sim-deck-title {
+      font-size: 13px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .sim-deck-hint {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .sim-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .sim-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      text-align: left;
+      gap: 5px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-card);
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
+      min-width: 0;
+      width: 100%;
+    }
+    .sim-btn:hover { background: var(--bg-card-2); transform: translateY(-1px); }
+    .sim-btn:active { transform: translateY(0); }
+    .sim-btn-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      gap: 8px;
+    }
+    .sim-btn-label {
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--text);
+      line-height: 1.3;
+    }
+    .sim-sev {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 4px;
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+    .sev-crit { background: var(--red-bg); color: var(--red-bright); border: 1px solid rgba(239, 68, 68, 0.45); }
+    .sev-high { background: var(--amber-bg); color: var(--amber-bright); border: 1px solid rgba(245, 158, 11, 0.45); }
+    .sev-ok { background: var(--emerald-bg); color: var(--emerald-bright); border: 1px solid rgba(16, 185, 129, 0.45); }
+    .sim-btn-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+    .sim-btn.active-crit {
+      border-color: var(--red);
+      background: rgba(239, 68, 68, 0.12);
+      box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.35), 0 8px 22px rgba(239, 68, 68, 0.14);
+    }
+    .sim-btn.active-deadman {
+      border-color: var(--orange);
+      background: rgba(249, 115, 22, 0.12);
+      box-shadow: 0 0 0 1px rgba(249, 115, 22, 0.35), 0 8px 22px rgba(249, 115, 22, 0.14);
+    }
+    .sim-btn.active-high {
+      border-color: var(--violet);
+      background: rgba(168, 85, 247, 0.14);
+      box-shadow: 0 0 0 1px rgba(168, 85, 247, 0.38), 0 8px 22px rgba(168, 85, 247, 0.14);
+    }
+    .sim-btn.reset-btn {
+      border-color: rgba(16, 185, 129, 0.4);
+      background: rgba(16, 185, 129, 0.08);
+    }
+    .sim-btn.reset-btn:hover {
+      border-color: var(--emerald);
+      background: rgba(16, 185, 129, 0.16);
+    }
+
+    /* Active Incident Alert Banner */
+    .incident-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding: 13px 18px;
+      border-radius: 12px;
+      margin-bottom: 18px;
+      background: linear-gradient(90deg, rgba(239, 68, 68, 0.18), rgba(168, 85, 247, 0.16));
+      border: 1px solid rgba(239, 68, 68, 0.55);
+    }
+    .incident-banner.visible { display: flex; }
+    .incident-banner-main {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      min-width: 0;
+      flex: 1;
+    }
+    .incident-banner-code {
+      font-family: var(--mono);
+      font-weight: 800;
+      font-size: 12px;
+      color: var(--red-bright);
+    }
+    .incident-banner-desc {
+      font-size: 13px;
+      color: var(--text);
+      margin-top: 2px;
+    }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      position: relative;
+      overflow: hidden;
+      min-width: 0;
+    }
+    .kpi-card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background: var(--bar, var(--emerald));
+    }
+    .kpi-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+    .kpi-val {
+      font-size: 28px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      margin: 4px 0 2px;
+      line-height: 1.15;
+    }
+    .kpi-sub {
+      font-size: 11.5px;
+      color: var(--text-dim);
+      font-family: var(--mono);
+    }
+
+    /* Panels */
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      overflow: hidden;
+      margin-bottom: 18px;
+      min-width: 0;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 13px 18px;
+      background: rgba(13, 19, 33, 0.78);
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-title {
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+    }
+    .panel-sub {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .panel-body { padding: 18px; }
+
+    /* Fleet Matrix Table */
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table.fleet-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .fleet-table th {
+      text-align: left;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      padding: 10px 14px;
+      background: rgba(8, 13, 23, 0.72);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .fleet-table td {
+      padding: 11px 14px;
+      border-bottom: 1px solid rgba(31, 44, 68, 0.7);
+      vertical-align: middle;
+    }
+    .fleet-table tbody tr {
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .fleet-table tbody tr:hover { background: rgba(27, 39, 63, 0.75); }
+    .fleet-table tbody tr.selected {
+      background: rgba(16, 185, 129, 0.08);
+      box-shadow: inset 3px 0 0 var(--emerald);
+    }
+    .fleet-table tbody tr.row-crit {
+      background: rgba(239, 68, 68, 0.09);
+      box-shadow: inset 3px 0 0 var(--red);
+    }
+    .fleet-table tbody tr.row-deadman {
+      background: rgba(249, 115, 22, 0.09);
+      box-shadow: inset 3px 0 0 var(--orange);
+    }
+    .fleet-table tbody tr.row-high {
+      background: rgba(168, 85, 247, 0.1);
+      box-shadow: inset 3px 0 0 var(--violet);
+    }
+    .job-id {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .job-host {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+    .collector-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--sky-bg);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      white-space: nowrap;
+    }
+    .collector-tag.smtp {
+      background: rgba(16, 185, 129, 0.12);
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.3);
+    }
+    .collector-tag.s3 {
+      background: rgba(245, 158, 11, 0.12);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.3);
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 6px;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .st-ok { background: var(--emerald-bg); color: var(--emerald-bright); border: 1px solid rgba(16, 185, 129, 0.4); }
+    .st-crit { background: var(--red-bg); color: var(--red-bright); border: 1px solid rgba(239, 68, 68, 0.5); }
+    .st-deadman { background: var(--orange-bg); color: var(--orange-bright); border: 1px solid rgba(249, 115, 22, 0.5); }
+    .st-high { background: var(--violet-bg); color: var(--violet-bright); border: 1px solid rgba(168, 85, 247, 0.5); }
+
+    .size-stack { min-width: 0; }
+    .size-main { font-family: var(--mono); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .size-sub { font-family: var(--mono); font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .mini-strip {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 22px;
+    }
+    .mini-bar {
+      width: 7px;
+      border-radius: 2px;
+      background: var(--emerald);
+      transition: height 0.18s ease, background 0.18s ease;
+      flex-shrink: 0;
+    }
+    .mini-bar.crit { background: var(--red); box-shadow: 0 0 8px rgba(239, 68, 68, 0.65); }
+    .mini-bar.deadman { background: var(--orange); box-shadow: 0 0 8px rgba(249, 115, 22, 0.65); }
+    .mini-bar.high { background: var(--violet); box-shadow: 0 0 8px rgba(168, 85, 247, 0.65); }
+
+    /* Live Alert Feed Strip */
+    .alert-feed-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .feed-box {
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 14px;
+      min-width: 0;
+    }
+    .feed-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .alert-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .alert-item {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(18, 26, 43, 0.8);
+      font-size: 12.5px;
+    }
+    .alert-item.crit { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.09); }
+    .alert-item.deadman { border-color: rgba(249, 115, 22, 0.55); background: rgba(249, 115, 22, 0.09); }
+    .alert-item.high { border-color: rgba(168, 85, 247, 0.55); background: rgba(168, 85, 247, 0.1); }
+    .alert-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+    .alert-code { font-family: var(--mono); font-weight: 800; font-size: 12px; }
+    .alert-msg { color: var(--text-soft); font-size: 12px; line-height: 1.45; }
+    .payload-pre {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: #cbd5e1;
+      overflow-x: auto;
+      white-space: pre;
+      max-width: 100%;
+    }
+
+    /* Two-column Workspace: SVG Chart + Config Generator */
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 18px;
+      margin-bottom: 22px;
+      align-items: start;
+    }
+
+    /* SVG Chart Controls */
+    .job-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .job-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 5px 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg-inset);
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .job-pill:hover { border-color: var(--border-strong); color: var(--text); }
+    .job-pill.active {
+      border-color: var(--emerald);
+      background: var(--emerald-bg);
+      color: var(--emerald-bright);
+      font-weight: 700;
+    }
+    .job-pill.has-fault {
+      border-color: rgba(239, 68, 68, 0.55);
+      color: var(--red-bright);
+    }
+    .chart-shell {
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 12px 10px;
+    }
+    .chart-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .chart-readout {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: rgba(18, 26, 43, 0.85);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .chart-legend {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .leg-item { display: inline-flex; align-items: center; gap: 6px; }
+    .leg-dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+    /* Config Generator */
+    .cfg-controls {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .field { min-width: 0; }
+    .field.span-2 { grid-column: span 2; }
+    .field label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .field-val {
+      color: var(--emerald-bright);
+      font-weight: 800;
+    }
+    .input, .select {
+      width: 100%;
+      background: var(--bg-inset);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 8px 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+      outline: none;
+    }
+    .input:focus, .select:focus {
+      border-color: var(--emerald);
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
+    }
+    .range-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .range-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--emerald);
+      cursor: pointer;
+      min-width: 0;
+    }
+    .range-num {
+      width: 78px;
+      flex-shrink: 0;
+      text-align: right;
+    }
+    .cfg-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .tab-group {
+      display: inline-flex;
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 3px;
+      flex-wrap: wrap;
+    }
+    .cfg-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .cfg-tab:hover { color: var(--text); }
+    .cfg-tab.active {
+      background: var(--bg-card-2);
+      color: var(--emerald-bright);
+      box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.35);
+    }
+    .code-wrap {
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 14px;
+      max-height: 315px;
+      overflow: auto;
+      min-width: 0;
+    }
+    .code-wrap pre {
+      margin: 0;
+      font-size: 11.5px;
+      line-height: 1.58;
+      color: #dbeafe;
+      white-space: pre;
+    }
+
+    /* Open-Core Pricing & Conversion Footer */
+    .pricing-section {
+      margin-top: 28px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+    }
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .section-head h2 {
+      margin: 0 0 4px;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+    }
+    .section-head p {
+      margin: 0;
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+    .pricing-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .price-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      min-width: 0;
+    }
+    .price-card.featured {
+      border-color: rgba(16, 185, 129, 0.55);
+      background: linear-gradient(165deg, rgba(16, 185, 129, 0.09), rgba(18, 26, 43, 0.98) 55%);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32);
+    }
+    .price-tier {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .price-amount {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin: 8px 0 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .price-amount small {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .price-desc {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin: 0 0 12px;
+    }
+    .price-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 12.5px;
+      color: var(--text-soft);
+    }
+    .price-list li::before {
+      content: "✓ ";
+      color: var(--emerald-bright);
+      font-weight: 800;
+      font-family: var(--mono);
+    }
+    .invoice-strip {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 13px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      color: var(--text-soft);
+    }
+    .footer-meta {
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-dim);
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1100px) {
+      .hero { grid-template-columns: 1fr; }
+      .sim-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .workspace-grid { grid-template-columns: 1fr; }
+      .pricing-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 820px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .alert-feed-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 740px) {
+      .topbar-inner { padding: 10px 14px; }
+      .wrap { padding: 16px 14px 40px; }
+      .hero-main { padding: 18px 16px; }
+      .sim-deck { padding: 14px; }
+      .sim-grid { grid-template-columns: 1fr; }
+      .cfg-controls { grid-template-columns: 1fr; }
+      .field.span-2 { grid-column: span 1; }
+      .panel-head { padding: 12px 14px; }
+      .panel-body { padding: 14px; }
+      .kpi-val { font-size: 23px; }
+
+      /* Mobile Card Stack for Fleet Table — zero horizontal scroll */
+      .fleet-table thead { display: none; }
+      .fleet-table, .fleet-table tbody, .fleet-table tr, .fleet-table td {
+        display: block;
+        width: 100%;
+      }
+      .fleet-table tbody tr {
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+      .fleet-table td {
+        padding: 4px 0;
+        border-bottom: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .fleet-table td::before {
+        content: attr(data-label);
+        font-family: var(--mono);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-dim);
+        flex-shrink: 0;
+      }
+      .fleet-table td.cell-job {
+        display: block;
+        padding-bottom: 8px;
+        margin-bottom: 4px;
+        border-bottom: 1px dashed rgba(31, 44, 68, 0.8);
+      }
+      .fleet-table td.cell-job::before { display: none; }
+      .fleet-table td .size-stack { text-align: right; }
+    }
+  </style>
+</head>
+<body data-js-errors="0">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="4" width="5" height="16" rx="1.5" fill="#10b981"/>
+            <rect x="9.5" y="8" width="5" height="12" rx="1.5" fill="#38bdf8"/>
+            <rect x="17" y="13" width="5" height="7" rx="1.5" fill="#a855f7"/>
+            <circle cx="19.5" cy="6.5" r="2.5" fill="#ef4444"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">
+            <span>BackupGrid</span>
+            <span class="pill-badge live"><span class="dot-pulse"></span>Live Control-Plane Demo</span>
+          </div>
+          <div class="brand-sub">Multi-Vendor Backup Audit Grid · Native SQLite · Zero Cloud Telemetry</div>
+        </div>
+      </div>
+      <nav class="top-nav-links" aria-label="Quick links">
+        <a class="btn btn-ghost btn-sm" href="#config-studio">Config Generator</a>
+        <a class="btn btn-ghost btn-sm" href="https://github.com/Maffiay/backupgrid" target="_blank" rel="noopener noreferrer">GitHub (MIT)</a>
+        <a class="btn btn-primary btn-sm" href="https://mbd.pub/o/bread/YZaZmZ1ubQ==" target="_blank" rel="noopener noreferrer">Pro Lifetime · ¥108</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Hero -->
+    <section class="hero" aria-label="Overview">
+      <div class="hero-main">
+        <div class="hero-eyebrow">Self-Hosted SRE Backup Observability · Zero External Dependencies</div>
+        <h1>Catch the <span class="hl-danger">exit 0</span> backup that silently dumped <span style="white-space:nowrap">0 KB.</span></h1>
+        <p class="hero-lead">
+          Cron heartbeats only prove a script ran. <strong>BackupGrid</strong> parses real backup reports over built-in <code>SMTP :2525</code>, HTTP webhooks, and S3/R2 manifests — flagging silent 0 KB dumps, sudden size drops, and overdue deadman windows in one lightweight SQLite container.
+        </p>
+        <div class="hero-specs">
+          <span class="spec-chip"><strong>Node 24 + node:sqlite</strong> (0 npm deps)</span>
+          <span class="spec-chip"><strong>&lt; 60 MB</strong> RAM footprint</span>
+          <span class="spec-chip"><strong>10 Vendor Parsers</strong> in MIT Core</span>
+          <span class="spec-chip"><strong>Offline ES256</strong> Pro Licensing</span>
+        </div>
+      </div>
+
+      <aside class="hero-terminal" aria-label="Live telemetry feed">
+        <div class="term-head">
+          <div class="term-dots" aria-hidden="true">
+            <span style="background:#ef4444"></span>
+            <span style="background:#f59e0b"></span>
+            <span style="background:#10b981"></span>
+          </div>
+          <span>backupgrid-engine · collector stream</span>
+        </div>
+        <div class="term-body" id="heroStream" aria-live="polite"></div>
+      </aside>
+    </section>
+
+    <!-- Interactive Failure Injection Console -->
+    <section class="sim-deck" aria-label="Silent-failure incident simulator">
+      <div class="sim-deck-head">
+        <div class="sim-deck-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.2" aria-hidden="true">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+          </svg>
+          <span>Fault Injection Console — Trigger Real SRE Incidents</span>
+        </div>
+        <span class="sim-deck-hint" id="simHint">Click any failure scenario below (stackable) to watch anomaly detection react live</span>
+      </div>
+      <div class="sim-grid">
+        <button type="button" class="sim-btn" id="btnSimZero" data-sim="zero">
+          <div class="sim-btn-top">
+            <span class="sim-btn-label">Simulate 0 KB Silent Dump</span>
+            <span class="sim-sev sev-crit">CRITICAL</span>
+          </div>
+          <div class="sim-btn-meta">prod-postgres-pgdump · exit 0 + "Backup OK" email with 0 B payload → SIZE_ZERO_SILENT_FAIL</div>
+        </button>
+
+        <button type="button" class="sim-btn" id="btnSimDeadman" data-sim="deadman">
+          <div class="sim-btn-top">
+            <span class="sim-btn-label">Simulate Missing Nightly Heartbeat</span>
+            <span class="sim-sev sev-crit">CRITICAL</span>
+          </div>
+          <div class="sim-btn-meta">erp-mysql-nightly · silent &gt; 26h past RPO grace window → MISSED_WINDOW_DEADMAN</div>
+        </button>
+
+        <button type="button" class="sim-btn" id="btnSimShrink" data-sim="shrink">
+          <div class="sim-btn-top">
+            <span class="sim-btn-label">Simulate 85% Sudden Shrinkage</span>
+            <span class="sim-sev sev-high">HIGH</span>
+          </div>
+          <div class="sim-btn-meta">stripe-ledger-s3-sync · drops 14.2 GB → 1.8 GB (-87.3%) → ANOMALY_SIZE_DROP</div>
+        </button>
+
+        <button type="button" class="sim-btn reset-btn" id="btnSimReset" data-sim="reset">
+          <div class="sim-btn-top">
+            <span class="sim-btn-label">Reset All Healthy</span>
+            <span class="sim-sev sev-ok">100% SLA</span>
+          </div>
+          <div class="sim-btn-meta">Restore all 6 jobs to green RPO compliance, baseline archive volume &amp; zero alerts</div>
+        </button>
+      </div>
+    </section>
+
+    <!-- Active Alert Banner -->
+    <div id="incidentBanner" class="incident-banner" role="alert">
+      <div class="incident-banner-main">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fca5a5" stroke-width="2.2" style="flex-shrink:0;margin-top:1px" aria-hidden="true">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+          <line x1="12" y1="9" x2="12" y2="13"/>
+          <line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+        <div>
+          <div class="incident-banner-code" id="bannerCode">CRITICAL INCIDENT ACTIVE</div>
+          <div class="incident-banner-desc" id="bannerDesc"></div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sm" id="btnBannerReset">Resolve &amp; Reset Healthy</button>
+    </div>
+
+    <!-- Fleet KPI Cards -->
+    <section class="kpi-grid" aria-label="Fleet health summary">
+      <div class="kpi-card" id="kpiCardSla" style="--bar: var(--emerald)">
+        <div class="kpi-label">14-Day Fleet SLA</div>
+        <div class="kpi-val" id="kpiSla" style="color:var(--emerald-bright)">100.0%</div>
+        <div class="kpi-sub" id="kpiSlaSub">84 / 84 verified job-days</div>
+      </div>
+      <div class="kpi-card" id="kpiCardRpo" style="--bar: var(--sky)">
+        <div class="kpi-label">RPO Compliance</div>
+        <div class="kpi-val" id="kpiRpo" style="color:var(--sky)">6 / 6</div>
+        <div class="kpi-sub" id="kpiRpoSub">All heartbeats inside window</div>
+      </div>
+      <div class="kpi-card" id="kpiCardIncidents" style="--bar: var(--violet)">
+        <div class="kpi-label">Active Incidents</div>
+        <div class="kpi-val" id="kpiIncidents" style="color:var(--emerald-bright)">0</div>
+        <div class="kpi-sub" id="kpiIncidentsSub">0 CRITICAL · 0 HIGH</div>
+      </div>
+      <div class="kpi-card" id="kpiCardVol" style="--bar: var(--emerald)">
+        <div class="kpi-label">Verified Protected Data</div>
+        <div class="kpi-val" id="kpiVol">95.25 GB</div>
+        <div class="kpi-sub" id="kpiVolSub">14d baseline: 95.25 GB</div>
+      </div>
+    </section>
+
+    <!-- Fleet Control-Plane Matrix -->
+    <section class="panel" aria-label="BackupGrid 6-job fleet table">
+      <div class="panel-head">
+        <div class="panel-title">
+          <span>Monitored Production Fleet (6 Jobs)</span>
+          <span class="panel-sub">Click any row to inspect 14-day curve &amp; raw collector envelope</span>
+        </div>
+        <div class="panel-sub">Collectors: <strong style="color:#6ee7b7">SMTP / IMAP</strong> · <strong style="color:#7dd3fc">HTTP Webhook</strong> · <strong style="color:#fcd34d">S3/R2</strong></div>
+      </div>
+      <div class="table-wrap">
+        <table class="fleet-table">
+          <thead>
+            <tr>
+              <th>Job / Host</th>
+              <th>Collector</th>
+              <th>Status / Rule Verdict</th>
+              <th>Latest Size vs 14d Median</th>
+              <th>Last Heartbeat</th>
+              <th>14-Day Audit Strip</th>
+            </tr>
+          </thead>
+          <tbody id="fleetBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Live Incident Console & Webhook Payload -->
+    <section class="panel" aria-label="Alert dispatch and collector telemetry">
+      <div class="panel-head">
+        <div class="panel-title">
+          <span>Anomaly Engine &amp; Dispatched Alert Envelope</span>
+          <span class="panel-sub" id="inspectorTargetLabel">Inspecting: prod-postgres-pgdump</span>
+        </div>
+        <span class="pill-badge" id="engineStateBadge">ENGINE: NOMINAL</span>
+      </div>
+      <div class="panel-body">
+        <div class="alert-feed-grid">
+          <div class="feed-box">
+            <div class="feed-label">
+              <span>Live Alert Queue</span>
+              <span id="alertCountMeta">0 active</span>
+            </div>
+            <div class="alert-list" id="alertList"></div>
+          </div>
+          <div class="feed-box">
+            <div class="feed-label">
+              <span>Raw Collector Input &amp; Webhook JSON</span>
+              <span id="payloadKindMeta">SMTP :2525 → Webhook</span>
+            </div>
+            <pre class="payload-pre" id="payloadPreview"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Two-Column Interactive Workspace: 14-Day SVG Chart + Config Generator -->
+    <section class="workspace-grid" id="config-studio">
+      <!-- Left: Live Inline SVG 14-Day Backup Size & SLA Trend Chart -->
+      <div class="panel" aria-label="14-day backup size and SLA trend chart">
+        <div class="panel-head">
+          <div class="panel-title">
+            <span>14-Day Backup Size &amp; Fleet SLA Trend</span>
+          </div>
+          <span class="panel-sub" id="chartMedianLabel">Median: 4.82 GB</span>
+        </div>
+        <div class="panel-body">
+          <div class="job-pills" id="chartJobPills" role="tablist" aria-label="Select job to chart"></div>
+          <div class="chart-shell">
+            <svg id="trendSvg" class="chart-svg" viewBox="0 0 680 304" role="img" aria-label="14-day backup archive size and SLA trend chart"></svg>
+          </div>
+          <div class="chart-readout" id="chartReadout"></div>
+          <div class="chart-legend">
+            <span class="leg-item"><span class="leg-dot" style="background:var(--emerald)"></span>Healthy Size</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--red)"></span>0 KB Silent Fail</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--orange)"></span>Missed Heartbeat</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--violet)"></span>Size Shrink Anomaly</span>
+            <span class="leg-item"><span class="leg-dot" style="background:var(--sky)"></span>Fleet SLA %</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Interactive Alert Rule / Webhook / Cron Config Generator -->
+      <div class="panel" aria-label="Interactive config generator">
+        <div class="panel-head">
+          <div class="panel-title">
+            <span>Rule, Webhook &amp; Cron Config Generator</span>
+          </div>
+          <span class="panel-sub">Live-synced to chart threshold</span>
+        </div>
+        <div class="panel-body">
+          <div class="cfg-controls">
+            <div class="field">
+              <label for="cfgJob">Job Profile</label>
+              <select id="cfgJob" class="select"></select>
+            </div>
+            <div class="field">
+              <label for="cfgCollector">Collector Mode</label>
+              <select id="cfgCollector" class="select">
+                <option value="SMTP / IMAP">SMTP / IMAP (:2525)</option>
+                <option value="HTTP Webhook">HTTP Webhook (/api/ingest)</option>
+                <option value="S3/R2">S3/R2 Bucket Manifest</option>
+              </select>
+            </div>
+
+            <div class="field span-2">
+              <label for="cfgMinSize">
+                <span>Min Size Floor (MB)</span>
+                <span class="field-val" id="lblMinSize">50 MB</span>
+              </label>
+              <div class="range-row">
+                <input id="cfgMinSizeRange" type="range" min="1" max="2000" step="1" value="50" aria-label="Min Size MB slider">
+                <input id="cfgMinSize" class="input range-num" type="number" min="1" max="100000" value="50">
+              </div>
+            </div>
+
+            <div class="field span-2">
+              <label for="cfgMaxAge">
+                <span>Max Age / Deadman Window (Hours)</span>
+                <span class="field-val" id="lblMaxAge">26 h</span>
+              </label>
+              <div class="range-row">
+                <input id="cfgMaxAgeRange" type="range" min="1" max="168" step="1" value="26" aria-label="Max Age Hours slider">
+                <input id="cfgMaxAge" class="input range-num" type="number" min="1" max="720" value="26">
+              </div>
+            </div>
+
+            <div class="field span-2">
+              <label for="cfgDropPct">
+                <span>Sudden Drop % Threshold (vs 14d Median)</span>
+                <span class="field-val" id="lblDropPct">50%</span>
+              </label>
+              <div class="range-row">
+                <input id="cfgDropPctRange" type="range" min="10" max="95" step="5" value="50" aria-label="Drop percentage threshold slider">
+                <input id="cfgDropPct" class="input range-num" type="number" min="5" max="99" value="50">
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="cfgCron">Cron Schedule</label>
+              <select id="cfgCron" class="select">
+                <option value="0 3 * * *">0 3 * * * (Daily 03:00 UTC)</option>
+                <option value="30 2 * * *">30 2 * * * (Nightly 02:30 UTC)</option>
+                <option value="0 */6 * * *">0 */6 * * * (Every 6 Hours)</option>
+                <option value="0 4 * * 0">0 4 * * 0 (Weekly Sun 04:00)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cfgWebhook">Alert Webhook URL</label>
+              <input id="cfgWebhook" class="input" type="url" value="https://hooks.ops.example/backupgrid-alerts" spellcheck="false">
+            </div>
+          </div>
+
+          <div class="cfg-tabs">
+            <div class="tab-group" role="tablist" aria-label="Config snippet format">
+              <button type="button" class="cfg-tab active" data-tab="json">backupgrid.config.json</button>
+              <button type="button" class="cfg-tab" data-tab="cli">CLI (npx / node)</button>
+              <button type="button" class="cfg-tab" data-tab="docker">docker-compose.yml</button>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" id="btnCopySnippet">Copy Snippet</button>
+          </div>
+
+          <div class="code-wrap">
+            <pre id="cfgCodeOut"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tasteful Open-Core Conversion Footer -->
+    <footer class="pricing-section" id="licensing" aria-label="Open-Core licensing and links">
+      <div class="section-head">
+        <div>
+          <h2>MIT Free Core Forever — Optional One-Time Offline Pro Key</h2>
+          <p>Zero per-seat cloud tax. Zero telemetry or license phone-home. Run locally in Docker or Node 24 in 30 seconds.</p>
+        </div>
+        <a class="btn btn-ghost btn-sm" href="https://github.com/Maffiay/backupgrid" target="_blank" rel="noopener noreferrer">★ Star Maffiay/backupgrid on GitHub</a>
+      </div>
+
+      <div class="pricing-grid">
+        <div class="price-card">
+          <div>
+            <div class="price-tier">
+              <span>Community Core</span>
+              <span class="pill-badge">MIT License</span>
+            </div>
+            <div class="price-amount">$0 <small>/ forever</small></div>
+            <p class="price-desc">Everything needed for homelabs, indie SaaS, and single-team production fleets.</p>
+            <ul class="price-list">
+              <li>Unlimited backup jobs &amp; 30-day compliance heatmap</li>
+              <li>Built-in RFC 5321 SMTP Sink (:2525) + /ping/:token</li>
+              <li>All 10 vendor parsers + silent size-drop engine</li>
+              <li>1 generic alert webhook + raw CSV audit export</li>
+            </ul>
+          </div>
+          <a class="btn" href="https://github.com/Maffiay/backupgrid" target="_blank" rel="noopener noreferrer">Deploy MIT Free Core →</a>
+        </div>
+
+        <div class="price-card featured">
+          <div>
+            <div class="price-tier">
+              <span style="color:var(--emerald-bright)">Single Tool Lifetime Pro</span>
+              <span class="pill-badge live">ES256 Offline Key</span>
+            </div>
+            <div class="price-amount">¥108 <small>(~$15 one-time)</small></div>
+            <p class="price-desc">Offline cryptographic ES256 key for BackupGrid — zero subscriptions, zero phone-home.</p>
+            <ul class="price-list">
+              <li>Unlimited Slack, Discord, MS Teams &amp; ntfy alert routing</li>
+              <li>Multi-client / MSP workspaces &amp; white-label branding</li>
+              <li>Print/PDF monthly RPO/SLA compliance dossier</li>
+              <li>Restore-drill ledger &amp; custom regex parser studio</li>
+            </ul>
+          </div>
+          <a class="btn btn-primary" href="https://mbd.pub/o/bread/YZaZmZ1ubQ==" target="_blank" rel="noopener noreferrer">Unlock BackupGrid Pro (¥108) →</a>
+        </div>
+
+        <div class="price-card">
+          <div>
+            <div class="price-tier">
+              <span style="color:var(--sky)">All-5 DevOps Pro Suite</span>
+              <span class="pill-badge">Save 63%</span>
+            </div>
+            <div class="price-amount">¥198 <small>(~$27 one-time)</small></div>
+            <p class="price-desc">One lifetime offline ES256 bundle unlocking all five self-hosted DevOps utilities.</p>
+            <ul class="price-list">
+              <li>BackupGrid Pro (multi-vendor backup audit grid)</li>
+              <li>MetricGuard v1.1 + PayPageGuard Pro</li>
+              <li>RunnerBillGuard + ChronoLedger Pro</li>
+              <li>One-time payment · air-gapped &amp; zero telemetry</li>
+            </ul>
+          </div>
+          <a class="btn" href="https://mbd.pub/o/bread/YZaZmZ1vZA==" target="_blank" rel="noopener noreferrer">Get All-5 DevOps Suite (¥198) →</a>
+        </div>
+      </div>
+
+      <div class="invoice-strip">
+        <div>
+          <strong>Global USD / PayPal or Direct Company Invoice?</strong>
+          Email <a href="mailto:yao542223031@gmail.com"><code>yao542223031@gmail.com</code></a> with your team name and chosen tier (Single Pro ~$15 or All-5 Suite ~$27) for direct offline <code>ES256</code> key fulfillment.
+        </div>
+        <a class="btn btn-sm btn-ghost" href="mailto:yao542223031@gmail.com?subject=BackupGrid%20Pro%20Offline%20ES256%20License">Email for PayPal / Invoice</a>
+      </div>
+
+      <div class="footer-meta">
+        <span>BackupGrid · MIT Open-Core · 100% Static Zero-CDN Interactive Demo</span>
+        <span>
+          <a href="https://github.com/Maffiay/backupgrid" target="_blank" rel="noopener noreferrer">github.com/Maffiay/backupgrid</a>
+          ·
+          <a href="mailto:yao542223031@gmail.com">yao542223031@gmail.com</a>
+        </span>
+      </div>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var jsErrCount = 0;
+      window.addEventListener('error', function () {
+        jsErrCount += 1;
+        document.body.setAttribute('data-js-errors', String(jsErrCount));
+      });
+      window.addEventListener('unhandledrejection', function () {
+        jsErrCount += 1;
+        document.body.setAttribute('data-js-errors', String(jsErrCount));
+      });
+
+      var DAY_LABELS = [
+        'D-13', 'D-12', 'D-11', 'D-10', 'D-9', 'D-8', 'D-7',
+        'D-6', 'D-5', 'D-4', 'D-3', 'D-2', 'D-1', 'Today'
+      ];
+
+      function createBaseFleet() {
+        return [
+          {
+            id: 'prod-postgres-pgdump',
+            host: 'db-primary-01.prod',
+            vendor: 'pg_dump',
+            collector: 'SMTP / IMAP',
+            collectorClass: 'smtp',
+            cron: '0 3 * * *',
+            baselineGb: 4.82,
+            minSizeMb: 50,
+            maxAgeHours: 26,
+            dropPct: 50,
+            ageHours: 2.1,
+            historyGb: [4.62, 4.65, 4.70, 4.71, 4.74, 4.76, 4.79, 4.80, 4.81, 4.83, 4.82, 4.84, 4.82, 4.85],
+            healthySubject: 'Backup OK: prod-postgres-pgdump (exit 0)',
+            healthyRaw: 'MAIL FROM:<pgbackup@db-primary-01.prod>\nTO:<bg_pgprod01@backupgrid.local>\nSUBJECT: Backup OK\n\npg_dump exit code: 0\nArchive: prod_20261227.sql.gz (4.85 GB)\nDuration: 00:03:12'
+          },
+          {
+            id: 'stripe-ledger-s3-sync',
+            host: 'ledger-sync-02.prod',
+            vendor: 'rclone / S3',
+            collector: 'S3/R2',
+            collectorClass: 's3',
+            cron: '30 2 * * *',
+            baselineGb: 14.20,
+            minSizeMb: 500,
+            maxAgeHours: 26,
+            dropPct: 50,
+            ageHours: 3.4,
+            historyGb: [13.7, 13.8, 13.9, 13.95, 14.0, 14.05, 14.1, 14.15, 14.2, 14.18, 14.22, 14.25, 14.20, 14.24],
+            healthySubject: 'S3/R2 Manifest Verified: stripe-ledger-s3-sync',
+            healthyRaw: 'GET r2://vault-prod/ledger/manifest.json 200 OK\nObjects: 18,412 · Total Size: 14.24 GB\nETag SHA-256: 9f41c8...e02b · Exit: 0'
+          },
+          {
+            id: 'erp-mysql-nightly',
+            host: 'erp-sql-01.corp',
+            vendor: 'mysqldump',
+            collector: 'SMTP / IMAP',
+            collectorClass: 'smtp',
+            cron: '0 2 * * *',
+            baselineGb: 8.64,
+            minSizeMb: 200,
+            maxAgeHours: 26,
+            dropPct: 50,
+            ageHours: 4.0,
+            historyGb: [8.41, 8.44, 8.48, 8.50, 8.52, 8.55, 8.59, 8.60, 8.62, 8.65, 8.63, 8.66, 8.64, 8.67],
+            healthySubject: 'mysqldump nightly OK (erp-sql-01)',
+            healthyRaw: 'MAIL FROM:<cron@erp-sql-01.corp>\nTO:<bg_erpmysql@backupgrid.local>\nSUBJECT: [Success] erp-mysql-nightly\n\nStatus: Success · Dump Size: 8.67 GB · Duration: 00:06:41'
+          },
+          {
+            id: 'redis-rdb-snapshot',
+            host: 'cache-prod-01.edge',
+            vendor: 'redis-rdb',
+            collector: 'HTTP Webhook',
+            collectorClass: 'http',
+            cron: '0 */6 * * *',
+            baselineGb: 2.15,
+            minSizeMb: 100,
+            maxAgeHours: 8,
+            dropPct: 45,
+            ageHours: 1.3,
+            historyGb: [2.04, 2.08, 2.09, 2.11, 2.12, 2.10, 2.14, 2.15, 2.16, 2.14, 2.17, 2.15, 2.16, 2.18],
+            healthySubject: 'POST /api/ingest/bg_redis01 200 OK',
+            healthyRaw: 'POST /api/ingest/bg_redis01 HTTP/1.1\n{"vendor":"generic","status":"ok","size_bytes":2340757504,"duration_sec":19,"note":"BGSAVE OK"}'
+          },
+          {
+            id: 'k8s-etcd-backup',
+            host: 'k8s-cp-01.cluster',
+            vendor: 'etcdctl',
+            collector: 'HTTP Webhook',
+            collectorClass: 'http',
+            cron: '0 */6 * * *',
+            baselineGb: 0.64,
+            minSizeMb: 50,
+            maxAgeHours: 8,
+            dropPct: 40,
+            ageHours: 0.9,
+            historyGb: [0.61, 0.61, 0.62, 0.62, 0.63, 0.63, 0.63, 0.64, 0.64, 0.64, 0.65, 0.64, 0.64, 0.65],
+            healthySubject: 'GET /ping/bg_etcd01?size=697932185&duration=11',
+            healthyRaw: 'GET /ping/bg_etcd01?size=697932185&duration=11 HTTP/1.1\netcdctl snapshot save /var/backups/etcd.db — Revision 9481202 OK'
+          },
+          {
+            id: 'minio-archive-tar',
+            host: 'nas-vault-01.offsite',
+            vendor: 'restic / S3',
+            collector: 'S3/R2',
+            collectorClass: 's3',
+            cron: '0 4 * * *',
+            baselineGb: 64.80,
+            minSizeMb: 1000,
+            maxAgeHours: 26,
+            dropPct: 50,
+            ageHours: 5.2,
+            historyGb: [62.9, 63.1, 63.4, 63.7, 63.9, 64.1, 64.3, 64.5, 64.6, 64.8, 64.9, 65.0, 64.8, 65.1],
+            healthySubject: 'S3/R2 Archive Sync Verified: minio-archive-tar',
+            healthyRaw: 'HEAD s3://offsite-cold/minio-archive-20261227.tar.zst 200 OK\nContent-Length: 69900602572 (65.10 GB) · Snapshot verified'
+          }
+        ];
+      }
+
+      var state = {
+        fleet: createBaseFleet(),
+        faults: {
+          zero: false,
+          deadman: false,
+          shrink: false
+        },
+        selectedJobId: 'prod-postgres-pgdump',
+        selectedDayIndex: 13,
+        activeTab: 'json',
+        config: {
+          jobId: 'prod-postgres-pgdump',
+          collector: 'SMTP / IMAP',
+          minSizeMb: 50,
+          maxAgeHours: 26,
+          dropPct: 50,
+          cron: '0 3 * * *',
+          webhookUrl: 'https://hooks.ops.example/backupgrid-alerts'
+        },
+        streamLogs: [
+          { cls: 't-dim', text: '[03:00:02] smtp-sink :2525 ready · 10 vendor parsers' },
+          { cls: 't-ok',  text: '[03:03:14] OK  prod-postgres-pgdump   4.85 GB (+0.6%)' },
+          { cls: 't-ok',  text: '[03:05:19] OK  stripe-ledger-s3-sync 14.24 GB (R2 OK)' },
+          { cls: 't-ok',  text: '[03:06:41] OK  erp-mysql-nightly      8.67 GB (RPO OK)' },
+          { cls: 't-sky', text: '[03:10:00] WATCHDOG: 6/6 compliant · 14d SLA 100.0%' }
+        ]
+      };
+
+      function formatSizeGb(gb) {
+        if (gb === null || gb === undefined) return '— (no ping)';
+        if (gb === 0) return '0 B';
+        if (gb < 0.001) return Math.round(gb * 1024 * 1024) + ' KB';
+        if (gb < 1) return Math.round(gb * 1024) + ' MB';
+        return gb.toFixed(2).replace(/\.00$/, '.0') + ' GB';
+      }
+
+      function getJobSnapshot(job) {
+        var isZero = state.faults.zero && job.id === 'prod-postgres-pgdump';
+        var isDeadman = state.faults.deadman && job.id === 'erp-mysql-nightly';
+        var isShrink = state.faults.shrink && job.id === 'stripe-ledger-s3-sync';
+
+        var history = job.historyGb.slice();
+        var statusKind = 'ok';
+        var statusLabel = 'HEALTHY';
+        var severity = 'OK';
+        var alertCode = null;
+        var alertSummary = '';
+        var latestGb = history[13];
+        var ageLabel = job.ageHours.toFixed(1) + 'h ago';
+        var deltaText = '+' + (((latestGb - job.baselineGb) / job.baselineGb) * 100).toFixed(1) + '% vs median';
+        var rawInput = job.healthyRaw;
+        var webhookObj = {
+          event: 'backup.verified',
+          severity: 'OK',
+          job: job.id,
+          host: job.host,
+          collector: job.collector,
+          size_gb: Number(latestGb.toFixed(2)),
+          median_14d_gb: job.baselineGb,
+          rpo_compliant: true
+        };
+
+        if (isZero) {
+          history[13] = 0;
+          latestGb = 0;
+          statusKind = 'crit';
+          statusLabel = 'SIZE_ZERO_SILENT_FAIL';
+          severity = 'CRITICAL';
+          alertCode = 'SIZE_ZERO_SILENT_FAIL';
+          alertSummary = 'prod-postgres-pgdump returned exit 0 + email subject "Backup OK" with 0 B payload (14d median: 4.82 GB, -100.0%).';
+          ageLabel = '0.1h ago (0 B!)';
+          deltaText = '-100.0% · below floor';
+          rawInput = 'MAIL FROM:<pgbackup@db-primary-01.prod>\nTO:<bg_pgprod01@backupgrid.local>\nSUBJECT: Backup OK\n\npg_dump exit code: 0\nArchive: prod_20261227.sql.gz (0 B)\n[BackupGrid Override] Green exit 0 REJECTED -> SIZE_ZERO_SILENT_FAIL';
+          webhookObj = {
+            event: 'backup.alert',
+            code: 'SIZE_ZERO_SILENT_FAIL',
+            severity: 'CRITICAL',
+            job: 'prod-postgres-pgdump',
+            collector: 'SMTP / IMAP',
+            raw_exit_code: 0,
+            email_subject: 'Backup OK',
+            measured_bytes: 0,
+            baseline_14d_bytes: 5175435591,
+            drop_pct: 100.0,
+            action: 'Inspect disk space / pg_dump pipe stderr immediately'
+          };
+        } else if (isDeadman) {
+          history[13] = null;
+          latestGb = null;
+          statusKind = 'deadman';
+          statusLabel = 'MISSED_WINDOW_DEADMAN';
+          severity = 'CRITICAL';
+          alertCode = 'MISSED_WINDOW_DEADMAN';
+          alertSummary = 'erp-mysql-nightly overdue by 27.4h (exceeds 26h deadman ceiling). Cron daemon or SMTP relay silent.';
+          ageLabel = '27.4h overdue (> 26h)';
+          deltaText = 'Missed RPO deadline';
+          rawInput = '[Watchdog Sweep] Job: erp-mysql-nightly (SMTP / IMAP)\nExpected cadence: every 24h + 2h grace (max 26h)\nLast valid heartbeat: 27.4h ago\nVerdict: MISSED_WINDOW_DEADMAN (CRITICAL)';
+          webhookObj = {
+            event: 'backup.alert',
+            code: 'MISSED_WINDOW_DEADMAN',
+            severity: 'CRITICAL',
+            job: 'erp-mysql-nightly',
+            collector: 'SMTP / IMAP',
+            hours_since_last_ok: 27.4,
+            max_age_hours: 26,
+            rpo_breached: true,
+            action: 'Verify cron service, host uptime, and SMTP :2525 reachability'
+          };
+        } else if (isShrink) {
+          history[13] = 1.8;
+          latestGb = 1.8;
+          statusKind = 'high';
+          statusLabel = 'ANOMALY_SIZE_DROP';
+          severity = 'HIGH';
+          alertCode = 'ANOMALY_SIZE_DROP';
+          alertSummary = 'stripe-ledger-s3-sync dropped 14.2 GB -> 1.8 GB (-87.3% sudden shrinkage, exceeds >= ' + state.config.dropPct + '% threshold).';
+          ageLabel = '0.2h ago (-87.3%)';
+          deltaText = '-87.3% vs 14.2 GB';
+          rawInput = 'GET r2://vault-prod/ledger/manifest.json 200 OK\nStatus: Sync Complete (exit 0)\nMeasured Volume: 1.80 GB (14d Median: 14.20 GB, Delta: -87.3%)\n[BackupGrid Rule] ANOMALY_SIZE_DROP triggered';
+          webhookObj = {
+            event: 'backup.alert',
+            code: 'ANOMALY_SIZE_DROP',
+            severity: 'HIGH',
+            job: 'stripe-ledger-s3-sync',
+            collector: 'S3/R2',
+            measured_gb: 1.8,
+            baseline_14d_gb: 14.2,
+            shrinkage_pct: 87.3,
+            threshold_pct: state.config.dropPct,
+            action: 'Audit S3/R2 IAM prefix policy or truncated ledger export'
+          };
+        }
+
+        return {
+          job: job,
+          history: history,
+          latestGb: latestGb,
+          statusKind: statusKind,
+          statusLabel: statusLabel,
+          severity: severity,
+          alertCode: alertCode,
+          alertSummary: alertSummary,
+          ageLabel: ageLabel,
+          deltaText: deltaText,
+          rawInput: rawInput,
+          webhookObj: webhookObj
+        };
+      }
+
+      function getAllSnapshots() {
+        return state.fleet.map(getJobSnapshot);
+      }
+
+      function pushStreamLog(cls, text) {
+        state.streamLogs.push({ cls: cls, text: text });
+        if (state.streamLogs.length > 6) {
+          state.streamLogs = state.streamLogs.slice(-6);
+        }
+      }
+
+      function renderHeroStream() {
+        var el = document.getElementById('heroStream');
+        el.innerHTML = '';
+        state.streamLogs.forEach(function (entry) {
+          var div = document.createElement('div');
+          div.className = 'term-line ' + entry.cls;
+          div.textContent = entry.text;
+          el.appendChild(div);
+        });
+      }
+
+      function renderSimButtons() {
+        document.getElementById('btnSimZero').classList.toggle('active-crit', state.faults.zero);
+        document.getElementById('btnSimDeadman').classList.toggle('active-deadman', state.faults.deadman);
+        document.getElementById('btnSimShrink').classList.toggle('active-high', state.faults.shrink);
+      }
+
+      function renderKpisAndBanner(snaps) {
+        var activeAlerts = snaps.filter(function (s) { return s.alertCode !== null; });
+        var critCount = activeAlerts.filter(function (s) { return s.severity === 'CRITICAL'; }).length;
+        var highCount = activeAlerts.filter(function (s) { return s.severity === 'HIGH'; }).length;
+        var healthyCount = snaps.length - activeAlerts.length;
+
+        var totalJobDays = snaps.length * 14;
+        var okJobDays = totalJobDays - activeAlerts.length;
+        var slaPct = ((okJobDays / totalJobDays) * 100).toFixed(1);
+
+        var totalBaseline = 0;
+        var totalCurrent = 0;
+        snaps.forEach(function (s) {
+          totalBaseline += s.job.baselineGb;
+          if (s.latestGb !== null) totalCurrent += s.latestGb;
+        });
+
+        var kpiSla = document.getElementById('kpiSla');
+        kpiSla.textContent = slaPct + '%';
+        kpiSla.style.color = activeAlerts.length === 0 ? 'var(--emerald-bright)' : (critCount > 0 ? 'var(--red-bright)' : 'var(--violet-bright)');
+        document.getElementById('kpiSlaSub').textContent = okJobDays + ' / ' + totalJobDays + ' verified job-days';
+        document.getElementById('kpiCardSla').style.setProperty('--bar', activeAlerts.length === 0 ? 'var(--emerald)' : 'var(--red)');
+
+        var kpiRpo = document.getElementById('kpiRpo');
+        kpiRpo.textContent = healthyCount + ' / ' + snaps.length;
+        kpiRpo.style.color = healthyCount === snaps.length ? 'var(--sky)' : 'var(--orange-bright)';
+        document.getElementById('kpiRpoSub').textContent = healthyCount === snaps.length
+          ? 'All heartbeats inside window'
+          : (snaps.length - healthyCount) + ' job(s) failing SLA or RPO';
+
+        var kpiInc = document.getElementById('kpiIncidents');
+        kpiInc.textContent = String(activeAlerts.length);
+        kpiInc.style.color = activeAlerts.length === 0 ? 'var(--emerald-bright)' : (critCount > 0 ? 'var(--red-bright)' : 'var(--violet-bright)');
+        document.getElementById('kpiIncidentsSub').textContent = critCount + ' CRITICAL · ' + highCount + ' HIGH';
+        document.getElementById('kpiCardIncidents').style.setProperty('--bar', activeAlerts.length === 0 ? 'var(--emerald)' : (critCount > 0 ? 'var(--red)' : 'var(--violet)'));
+
+        document.getElementById('kpiVol').textContent = totalCurrent.toFixed(2) + ' GB';
+        document.getElementById('kpiVolSub').textContent = '14d baseline: ' + totalBaseline.toFixed(2) + ' GB';
+
+        var banner = document.getElementById('incidentBanner');
+        var engineBadge = document.getElementById('engineStateBadge');
+        if (activeAlerts.length > 0) {
+          banner.classList.add('visible');
+          var codes = activeAlerts.map(function (a) { return a.alertCode + ' (' + a.severity + ')'; }).join(' + ');
+          document.getElementById('bannerCode').textContent = 'ALERT FIRED: ' + codes;
+          document.getElementById('bannerDesc').textContent = activeAlerts.map(function (a) { return a.alertSummary; }).join(' ');
+          engineBadge.textContent = critCount > 0 ? 'ENGINE: CRITICAL ALERT' : 'ENGINE: ANOMALY DETECTED';
+          engineBadge.style.borderColor = critCount > 0 ? 'rgba(239,68,68,0.6)' : 'rgba(168,85,247,0.6)';
+          engineBadge.style.color = critCount > 0 ? 'var(--red-bright)' : 'var(--violet-bright)';
+        } else {
+          banner.classList.remove('visible');
+          engineBadge.textContent = 'ENGINE: NOMINAL';
+          engineBadge.style.borderColor = 'rgba(16,185,129,0.45)';
+          engineBadge.style.color = 'var(--emerald-bright)';
+        }
+      }
+
+      function renderFleetTable(snaps) {
+        var tbody = document.getElementById('fleetBody');
+        tbody.innerHTML = '';
+
+        snaps.forEach(function (snap) {
+          var tr = document.createElement('tr');
+          if (snap.job.id === state.selectedJobId) tr.classList.add('selected');
+          if (snap.statusKind === 'crit') tr.classList.add('row-crit');
+          if (snap.statusKind === 'deadman') tr.classList.add('row-deadman');
+          if (snap.statusKind === 'high') tr.classList.add('row-high');
+          tr.setAttribute('data-job', snap.job.id);
+
+          // 1. Job / Host
+          var tdJob = document.createElement('td');
+          tdJob.className = 'cell-job';
+          tdJob.innerHTML = '<div class="job-id">' + snap.job.id + '</div><div class="job-host">' + snap.job.host + ' · ' + snap.job.vendor + '</div>';
+          tr.appendChild(tdJob);
+
+          // 2. Collector
+          var tdCol = document.createElement('td');
+          tdCol.setAttribute('data-label', 'Collector');
+          tdCol.innerHTML = '<span class="collector-tag ' + snap.job.collectorClass + '">' + snap.job.collector + '</span>';
+          tr.appendChild(tdCol);
+
+          // 3. Status
+          var tdSt = document.createElement('td');
+          tdSt.setAttribute('data-label', 'Status');
+          var pillClass = snap.statusKind === 'ok' ? 'st-ok'
+            : snap.statusKind === 'crit' ? 'st-crit'
+            : snap.statusKind === 'deadman' ? 'st-deadman' : 'st-high';
+          tdSt.innerHTML = '<span class="status-pill ' + pillClass + '">' + snap.statusLabel + '</span>';
+          tr.appendChild(tdSt);
+
+          // 4. Size
+          var tdSize = document.createElement('td');
+          tdSize.setAttribute('data-label', 'Size / Median');
+          var sizeColor = snap.statusKind === 'ok' ? 'var(--text)'
+            : snap.statusKind === 'crit' ? 'var(--red-bright)'
+            : snap.statusKind === 'deadman' ? 'var(--orange-bright)' : 'var(--violet-bright)';
+          tdSize.innerHTML =
+            '<div class="size-stack">' +
+            '<div class="size-main" style="color:' + sizeColor + '">' + formatSizeGb(snap.latestGb) + '</div>' +
+            '<div class="size-sub">Median ' + formatSizeGb(snap.job.baselineGb) + ' · ' + snap.deltaText + '</div>' +
+            '</div>';
+          tr.appendChild(tdSize);
+
+          // 5. Heartbeat
+          var tdAge = document.createElement('td');
+          tdAge.setAttribute('data-label', 'Heartbeat');
+          tdAge.innerHTML = '<span style="font-family:var(--mono);font-size:12px;color:' +
+            (snap.statusKind === 'deadman' ? 'var(--orange-bright);font-weight:700' : 'var(--text-soft)') +
+            '">' + snap.ageLabel + '</span>';
+          tr.appendChild(tdAge);
+
+          // 6. 14-day mini strip
+          var tdStrip = document.createElement('td');
+          tdStrip.setAttribute('data-label', '14d Strip');
+          var strip = document.createElement('div');
+          strip.className = 'mini-strip';
+          var maxVal = Math.max.apply(null, snap.history.map(function (v) { return v || 0; }).concat([snap.job.baselineGb]));
+          snap.history.forEach(function (val, idx) {
+            var bar = document.createElement('span');
+            bar.className = 'mini-bar';
+            var pct = val === null ? 18 : Math.max(18, Math.round((val / maxVal) * 100));
+            if (idx === 13 && snap.statusKind !== 'ok') {
+              bar.classList.add(snap.statusKind);
+              pct = snap.statusKind === 'high' ? 32 : 24;
+            }
+            bar.style.height = Math.round((pct / 100) * 20) + 'px';
+            bar.title = DAY_LABELS[idx] + ': ' + formatSizeGb(val);
+            strip.appendChild(bar);
+          });
+          tdStrip.appendChild(strip);
+          tr.appendChild(tdStrip);
+
+          tr.addEventListener('click', function () {
+            selectJob(snap.job.id);
+          });
+
+          tbody.appendChild(tr);
+        });
+      }
+
+      function renderAlertInspector(snaps) {
+        var activeAlerts = snaps.filter(function (s) { return s.alertCode !== null; });
+        var selectedSnap = snaps.find(function (s) { return s.job.id === state.selectedJobId; }) || snaps[0];
+
+        document.getElementById('inspectorTargetLabel').textContent = 'Inspecting: ' + selectedSnap.job.id + ' (' + selectedSnap.job.collector + ')';
+        document.getElementById('alertCountMeta').textContent = activeAlerts.length + ' active';
+        document.getElementById('payloadKindMeta').textContent = selectedSnap.job.collector + ' → JSON Webhook';
+
+        var list = document.getElementById('alertList');
+        list.innerHTML = '';
+
+        if (activeAlerts.length === 0) {
+          var okDiv = document.createElement('div');
+          okDiv.className = 'alert-item';
+          okDiv.innerHTML =
+            '<div class="alert-item-top">' +
+            '<span class="alert-code" style="color:var(--emerald-bright)">ALL_COLLECTORS_HEALTHY</span>' +
+            '<span class="status-pill st-ok">0 INCIDENTS</span>' +
+            '</div>' +
+            '<div class="alert-msg">All 6 production jobs passed size-floor, rolling 14-day median drop, and deadman RPO checks. Use the Fault Injection Console above to trigger silent failure scenarios.</div>';
+          list.appendChild(okDiv);
+        } else {
+          activeAlerts.forEach(function (a) {
+            var item = document.createElement('div');
+            item.className = 'alert-item ' + a.statusKind;
+            var pillCls = a.statusKind === 'crit' ? 'st-crit' : (a.statusKind === 'deadman' ? 'st-deadman' : 'st-high');
+            item.innerHTML =
+              '<div class="alert-item-top">' +
+              '<span class="alert-code">' + a.alertCode + ' · ' + a.job.id + '</span>' +
+              '<span class="status-pill ' + pillCls + '">' + a.severity + '</span>' +
+              '</div>' +
+              '<div class="alert-msg">' + a.alertSummary + '</div>';
+            item.style.cursor = 'pointer';
+            item.addEventListener('click', function () {
+              selectJob(a.job.id);
+            });
+            list.appendChild(item);
+          });
+        }
+
+        var payloadText =
+          '# Raw Collector Input (' + selectedSnap.job.collector + ')\n' +
+          selectedSnap.rawInput + '\n\n' +
+          '# Dispatched Webhook Envelope\n' +
+          JSON.stringify(selectedSnap.webhookObj, null, 2);
+        document.getElementById('payloadPreview').textContent = payloadText;
+      }
+
+      function renderChartJobPills(snaps) {
+        var wrap = document.getElementById('chartJobPills');
+        wrap.innerHTML = '';
+        snaps.forEach(function (snap) {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'job-pill' +
+            (snap.job.id === state.selectedJobId ? ' active' : '') +
+            (snap.alertCode ? ' has-fault' : '');
+          btn.textContent = snap.job.id;
+          btn.addEventListener('click', function () {
+            selectJob(snap.job.id);
+          });
+          wrap.appendChild(btn);
+        });
+      }
+
+      function renderSvgTrendChart(snaps) {
+        var snap = snaps.find(function (s) { return s.job.id === state.selectedJobId; }) || snaps[0];
+        var svg = document.getElementById('trendSvg');
+        var activeAlertsCount = snaps.filter(function (s) { return s.alertCode !== null; }).length;
+        var todaySla = Math.round(((snaps.length - activeAlertsCount) / snaps.length) * 100);
+
+        document.getElementById('chartMedianLabel').textContent =
+          snap.job.id + ' · 14d Median: ' + formatSizeGb(snap.job.baselineGb) + ' · Drop Alert < ' +
+          formatSizeGb(snap.job.baselineGb * (1 - state.config.dropPct / 100));
+
+        var W = 680;
+        var H = 304;
+        var padL = 58;
+        var padR = 18;
+        var plotW = W - padL - padR;
+
+        // Upper panel: Archive size (y = 28..184)
+        var topY = 28;
+        var topH = 156;
+        var botY = topY + topH;
+
+        // Lower panel: Fleet SLA % (header at 218, track 234..284)
+        var slaHeadY = 220;
+        var slaTop = 236;
+        var slaH = 44;
+        var slaBot = slaTop + slaH;
+
+        var validVals = snap.history.filter(function (v) { return v !== null; });
+        var maxData = Math.max.apply(null, validVals.concat([snap.job.baselineGb * 1.18]));
+        if (maxData <= 0) maxData = 1;
+
+        var dropFloorGb = snap.job.baselineGb * (1 - state.config.dropPct / 100);
+        var medianY = botY - (snap.job.baselineGb / maxData) * topH;
+        var floorY = botY - (dropFloorGb / maxData) * topH;
+
+        var slotW = plotW / 14;
+        var barW = Math.max(16, Math.floor(slotW * 0.52));
+
+        var parts = [];
+        var overlayParts = [];
+
+        function addPillTag(x, y, text, textColor, borderColor, align) {
+          var estW = Math.round(text.length * 6.2 + 14);
+          var rx = align === 'end' ? (x - estW) : (align === 'middle' ? (x - estW / 2) : x);
+          rx = Math.max(padL + 2, Math.min(W - padR - estW - 2, rx));
+          var ry = Math.max(4, y - 13);
+          overlayParts.push(
+            '<rect x="' + rx.toFixed(1) + '" y="' + ry.toFixed(1) + '" width="' + estW + '" height="17" rx="4" fill="#070b13" fill-opacity="0.94" stroke="' + borderColor + '" stroke-width="1"/>' +
+            '<text x="' + (rx + estW / 2).toFixed(1) + '" y="' + (ry + 11.8).toFixed(1) + '" text-anchor="middle" fill="' + textColor + '" font-size="9.5" font-weight="700" font-family="ui-monospace, monospace">' + text + '</text>'
+          );
+        }
+
+        parts.push('<defs>');
+        parts.push('<linearGradient id="dangerZoneGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ef4444" stop-opacity="0.18"/><stop offset="100%" stop-color="#ef4444" stop-opacity="0.03"/></linearGradient>');
+        parts.push('<linearGradient id="barOkGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#059669" stop-opacity="0.72"/></linearGradient>');
+        parts.push('</defs>');
+
+        // Horizontal grid lines for size chart
+        [0, 0.33, 0.66, 1].forEach(function (frac) {
+          var y = (botY - frac * topH).toFixed(1);
+          var lbl = formatSizeGb(maxData * frac);
+          parts.push('<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="#1e2a42" stroke-width="1"/>');
+          parts.push('<text x="' + (padL - 8) + '" y="' + (Number(y) + 3.5) + '" text-anchor="end" fill="#64748b" font-size="10" font-family="ui-monospace, monospace">' + lbl + '</text>');
+        });
+
+        // Danger threshold shaded zone below Drop % floor
+        parts.push('<rect x="' + padL + '" y="' + floorY.toFixed(1) + '" width="' + plotW + '" height="' + Math.max(0, botY - floorY).toFixed(1) + '" fill="url(#dangerZoneGrad)"/>');
+
+        // Bars + line points
+        var lineCoords = [];
+        snap.history.forEach(function (val, idx) {
+          var cx = padL + slotW * idx + slotW / 2;
+          var bx = cx - barW / 2;
+          var isToday = idx === 13;
+          var isSelected = idx === state.selectedDayIndex;
+
+          if (val === null) {
+            parts.push('<rect class="svg-day" data-day="' + idx + '" x="' + bx.toFixed(1) + '" y="' + (topY + 26) + '" width="' + barW + '" height="' + (topH - 26) + '" rx="4" fill="rgba(249,115,22,0.14)" stroke="#f97316" stroke-width="1.8" stroke-dasharray="4 3" style="cursor:pointer"/>');
+            addPillTag(cx, topY + 20, 'MISS >26h', '#fdba74', 'rgba(249,115,22,0.75)', 'end');
+          } else {
+            var h = val === 0 ? 5 : Math.max(6, (val / maxData) * topH);
+            var y = botY - h;
+            var fill = 'url(#barOkGrad)';
+            var stroke = isSelected ? '#f8fafc' : 'none';
+            if (isToday && snap.statusKind === 'crit') fill = '#ef4444';
+            else if (isToday && snap.statusKind === 'high') fill = '#a855f7';
+
+            parts.push('<rect class="svg-day" data-day="' + idx + '" x="' + bx.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW + '" height="' + h.toFixed(1) + '" rx="3.5" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (isSelected ? '1.6' : '0') + '" style="cursor:pointer"/>');
+            lineCoords.push(cx.toFixed(1) + ',' + y.toFixed(1));
+
+            if (isToday && snap.statusKind === 'crit') {
+              addPillTag(W - padR - 2, y - 6, '0 B SILENT FAIL', '#fca5a5', 'rgba(239,68,68,0.85)', 'end');
+            } else if (isToday && snap.statusKind === 'high') {
+              addPillTag(W - padR - 2, y - 6, '1.8 GB (-87.3%)', '#d8b4fe', 'rgba(168,85,247,0.85)', 'end');
+            }
+          }
+
+          // Day label
+          if (idx % 2 === 0 || idx === 13) {
+            parts.push('<text x="' + cx.toFixed(1) + '" y="' + (botY + 15) + '" text-anchor="middle" fill="' + (isToday ? '#f1f5f9' : '#64748b') + '" font-size="10" font-weight="' + (isToday ? '700' : '400') + '" font-family="ui-monospace, monospace">' + DAY_LABELS[idx] + '</text>');
+          }
+        });
+
+        if (lineCoords.length > 1) {
+          parts.push('<polyline fill="none" stroke="rgba(241,245,249,0.58)" stroke-width="1.5" points="' + lineCoords.join(' ') + '"/>');
+        }
+
+        // Reference lines + crisp top-layer pill annotations (always readable over bars)
+        parts.push('<line x1="' + padL + '" y1="' + medianY.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + medianY.toFixed(1) + '" stroke="#38bdf8" stroke-width="1.3" stroke-dasharray="5 4"/>');
+        addPillTag(padL + 6, Math.max(18, medianY - 4), '14d Median ' + formatSizeGb(snap.job.baselineGb), '#7dd3fc', 'rgba(56,189,248,0.55)', 'start');
+
+        parts.push('<line x1="' + padL + '" y1="' + floorY.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + floorY.toFixed(1) + '" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="4 4"/>');
+        var floorLabelY = Math.min(botY - 26, Math.max(topY + 26, floorY - 4));
+        addPillTag(padL + 6, floorLabelY, '-' + state.config.dropPct + '% Drop Alert Floor (' + formatSizeGb(dropFloorGb) + ')', '#fca5a5', 'rgba(239,68,68,0.65)', 'start');
+
+        parts = parts.concat(overlayParts);
+
+        // Lower sub-chart: Fleet SLA % trend (generous vertical clearance)
+        parts.push('<line x1="' + padL + '" y1="' + (slaHeadY - 12) + '" x2="' + (W - padR) + '" y2="' + (slaHeadY - 12) + '" stroke="#1f2c44" stroke-width="1"/>');
+        parts.push('<text x="' + padL + '" y="' + slaHeadY + '" fill="#94a3b8" font-size="10" font-weight="700" font-family="ui-monospace, monospace">FLEET DAILY SLA % (Today: ' + todaySla + '%)</text>');
+        parts.push('<line x1="' + padL + '" y1="' + slaTop + '" x2="' + (W - padR) + '" y2="' + slaTop + '" stroke="#1e2a42" stroke-width="1" stroke-dasharray="3 3"/>');
+        parts.push('<line x1="' + padL + '" y1="' + slaBot + '" x2="' + (W - padR) + '" y2="' + slaBot + '" stroke="#1e2a42" stroke-width="1"/>');
+        parts.push('<text x="' + (padL - 8) + '" y="' + (slaTop + 3.5) + '" text-anchor="end" fill="#7dd3fc" font-size="9.5" font-family="ui-monospace, monospace">100%</text>');
+        parts.push('<text x="' + (padL - 8) + '" y="' + (slaBot + 3.5) + '" text-anchor="end" fill="#64748b" font-size="9.5" font-family="ui-monospace, monospace">50%</text>');
+
+        var slaPts = [];
+        for (var d = 0; d < 14; d++) {
+          var sx = padL + slotW * d + slotW / 2;
+          var pct = d === 13 ? todaySla : 100;
+          var norm = Math.max(0, Math.min(1, (pct - 50) / 50));
+          var sy = slaBot - norm * slaH;
+          slaPts.push(sx.toFixed(1) + ',' + sy.toFixed(1));
+        }
+        parts.push('<polyline fill="none" stroke="#38bdf8" stroke-width="2" points="' + slaPts.join(' ') + '"/>');
+        slaPts.forEach(function (pt, idx) {
+          var xy = pt.split(',');
+          var dotCol = (idx === 13 && todaySla < 100) ? '#ef4444' : '#38bdf8';
+          parts.push('<circle cx="' + xy[0] + '" cy="' + xy[1] + '" r="' + (idx === 13 ? '4.2' : '2.8') + '" fill="' + dotCol + '"/>');
+        });
+
+        svg.innerHTML = parts.join('');
+
+        var dayNodes = svg.querySelectorAll('.svg-day');
+        dayNodes.forEach(function (node) {
+          node.addEventListener('click', function () {
+            state.selectedDayIndex = Number(node.getAttribute('data-day'));
+            renderSvgTrendChart(getAllSnapshots());
+          });
+        });
+
+        // Readout bar
+        var dIdx = Math.max(0, Math.min(13, state.selectedDayIndex));
+        var dVal = snap.history[dIdx];
+        var verdict = (dIdx === 13 && snap.alertCode) ? snap.alertCode + ' (' + snap.severity + ')' : 'OK · Verified';
+        var readout = document.getElementById('chartReadout');
+        readout.innerHTML =
+          '<span><strong>' + DAY_LABELS[dIdx] + '</strong> · ' + snap.job.id + ' · Size: <strong>' + formatSizeGb(dVal) + '</strong></span>' +
+          '<span style="color:' + ((dIdx === 13 && snap.alertCode) ? 'var(--red-bright)' : 'var(--emerald-bright)') + '">' + verdict + '</span>';
+      }
+
+      function generateSnippet() {
+        var c = state.config;
+        var minBytes = Math.round(Number(c.minSizeMb || 50) * 1024 * 1024);
+        var maxAgeH = Number(c.maxAgeHours || 26);
+        var dropPct = Number(c.dropPct || 50);
+        var schedH = Math.max(1, maxAgeH - 2);
+        var graceMin = maxAgeH > 2 ? 120 : 30;
+        var tokenSlug = 'bg_' + c.jobId.replace(/[^a-z0-9]/gi, '').slice(0, 12);
+
+        if (state.activeTab === 'json') {
+          var cfg = {
+            version: 1,
+            server: {
+              httpPort: 8080,
+              smtpSinkPort: 2525,
+              storage: 'node:sqlite'
+            },
+            jobs: [
+              {
+                name: c.jobId,
+                collector: c.collector,
+                cron: c.cron,
+                token: tokenSlug,
+                rules: {
+                  min_size_mb: Number(c.minSizeMb),
+                  min_size_bytes: minBytes,
+                  max_age_hours: maxAgeH,
+                  schedule_hours: schedH,
+                  grace_minutes: graceMin,
+                  size_drop_pct_threshold: dropPct,
+                  reject_zero_byte_exit_zero: true
+                }
+              }
+            ],
+            alerts: [
+              {
+                name: 'Primary SRE Webhook',
+                type: 'webhook',
+                url: c.webhookUrl,
+                events: ['SIZE_ZERO_SILENT_FAIL', 'MISSED_WINDOW_DEADMAN', 'ANOMALY_SIZE_DROP']
+              }
+            ]
+          };
+          return JSON.stringify(cfg, null, 2);
+        }
+
+        if (state.activeTab === 'cli') {
+          return [
+            '# 1. Boot BackupGrid locally (Node 24+, zero npm deps)',
+            'git clone https://github.com/Maffiay/backupgrid.git && cd backupgrid',
+            'node bin/backupgrid.mjs --port 8080 --smtp-port 2525 --demo',
+            '',
+            '# Or run directly with npx (Node 24+):',
+            'npx github:Maffiay/backupgrid --port 8080 --smtp-port 2525',
+            '',
+            '# 2. Cron wrapper for ' + c.jobId + ' (' + c.cron + ')',
+            '# Enforces min_size >= ' + c.minSizeMb + ' MB, max_age <= ' + maxAgeH + 'h, drop < ' + dropPct + '%:',
+            'SIZE=$(stat -c%s /var/backups/' + c.jobId + '.archive 2>/dev/null || echo 0)',
+            'curl -fsS -X POST "http://127.0.0.1:8080/api/ingest/' + tokenSlug + '" \\',
+            '  -H "Content-Type: application/json" \\',
+            '  -d "{\\"status\\":\\"ok\\",\\"size_bytes\\":$SIZE,\\"min_size_bytes\\":' + minBytes + ',\\"drop_pct_threshold\\":' + dropPct + '}"'
+          ].join('\n');
+        }
+
+        return [
+          'services:',
+          '  backupgrid:',
+          '    image: ghcr.io/maffiay/backupgrid:latest',
+          '    build: https://github.com/Maffiay/backupgrid.git',
+          '    container_name: backupgrid',
+          '    restart: unless-stopped',
+          '    ports:',
+          '      - "8080:8080"   # Web UI, REST API & HTTP Webhook /ping/:token',
+          '      - "2525:2525"   # Built-in RFC 5321 SMTP/IMAP report sink',
+          '    volumes:',
+          '      - ./data:/data',
+          '      - ./backupgrid.config.json:/data/backupgrid.config.json:ro',
+          '    environment:',
+          '      - PORT=8080',
+          '      - SMTP_PORT=2525',
+          '      - BACKUPGRID_DATA_DIR=/data',
+          '      - BACKUPGRID_AUTO_DISCOVER_SMTP=true',
+          '      # Active rule profile: ' + c.jobId + ' (min ' + c.minSizeMb + 'MB · max ' + maxAgeH + 'h · drop ' + dropPct + '%)',
+          '      # Optional offline ES256 Pro license (zero phone-home):',
+          '      # - BACKUPGRID_LICENSE_KEY=YOUR_OFFLINE_ES256_KEY',
+          '    deploy:',
+          '      resources:',
+          '        limits:',
+          '          memory: 128M'
+        ].join('\n');
+      }
+
+      function renderConfigGenerator() {
+        document.getElementById('lblMinSize').textContent = state.config.minSizeMb + ' MB';
+        document.getElementById('lblMaxAge').textContent = state.config.maxAgeHours + ' h';
+        document.getElementById('lblDropPct').textContent = state.config.dropPct + '%';
+
+        document.querySelectorAll('.cfg-tab').forEach(function (tab) {
+          tab.classList.toggle('active', tab.getAttribute('data-tab') === state.activeTab);
+        });
+
+        document.getElementById('cfgCodeOut').textContent = generateSnippet();
+      }
+
+      function renderAll() {
+        var snaps = getAllSnapshots();
+        renderHeroStream();
+        renderSimButtons();
+        renderKpisAndBanner(snaps);
+        renderFleetTable(snaps);
+        renderAlertInspector(snaps);
+        renderChartJobPills(snaps);
+        renderSvgTrendChart(snaps);
+        renderConfigGenerator();
+      }
+
+      function selectJob(jobId) {
+        state.selectedJobId = jobId;
+        state.selectedDayIndex = 13;
+        var target = state.fleet.find(function (j) { return j.id === jobId; });
+        if (target) {
+          state.config.jobId = target.id;
+          state.config.collector = target.collector;
+          state.config.minSizeMb = target.minSizeMb;
+          state.config.maxAgeHours = target.maxAgeHours;
+          state.config.dropPct = target.dropPct;
+          state.config.cron = target.cron;
+          syncConfigInputs();
+        }
+        renderAll();
+      }
+
+      function syncConfigInputs() {
+        document.getElementById('cfgJob').value = state.config.jobId;
+        document.getElementById('cfgCollector').value = state.config.collector;
+        document.getElementById('cfgMinSize').value = state.config.minSizeMb;
+        document.getElementById('cfgMinSizeRange').value = Math.min(2000, state.config.minSizeMb);
+        document.getElementById('cfgMaxAge').value = state.config.maxAgeHours;
+        document.getElementById('cfgMaxAgeRange').value = Math.min(168, state.config.maxAgeHours);
+        document.getElementById('cfgDropPct').value = state.config.dropPct;
+        document.getElementById('cfgDropPctRange').value = state.config.dropPct;
+        document.getElementById('cfgCron').value = state.config.cron;
+      }
+
+      function triggerSimulation(kind) {
+        if (kind === 'zero') {
+          state.faults.zero = true;
+          state.selectedJobId = 'prod-postgres-pgdump';
+          state.selectedDayIndex = 13;
+          pushStreamLog('t-red', '[03:11:04] CRITICAL SIZE_ZERO_SILENT_FAIL prod-postgres-pgdump (exit 0 "Backup OK" -> 0 B!)');
+        } else if (kind === 'deadman') {
+          state.faults.deadman = true;
+          state.selectedJobId = 'erp-mysql-nightly';
+          state.selectedDayIndex = 13;
+          pushStreamLog('t-org', '[03:11:09] CRITICAL MISSED_WINDOW_DEADMAN erp-mysql-nightly (overdue 27.4h > 26h)');
+        } else if (kind === 'shrink') {
+          state.faults.shrink = true;
+          state.selectedJobId = 'stripe-ledger-s3-sync';
+          state.selectedDayIndex = 13;
+          pushStreamLog('t-vio', '[03:11:15] HIGH ANOMALY_SIZE_DROP stripe-ledger-s3-sync (14.2 GB -> 1.8 GB, -87.3%)');
+        } else if (kind === 'reset') {
+          state.faults.zero = false;
+          state.faults.deadman = false;
+          state.faults.shrink = false;
+          state.selectedDayIndex = 13;
+          pushStreamLog('t-ok', '[03:12:00] RESOLVED All 6 jobs healthy · 14d SLA restored to 100.0% · 0 active alerts');
+        }
+        var target = state.fleet.find(function (j) { return j.id === state.selectedJobId; });
+        if (target && kind !== 'reset') {
+          state.config.jobId = target.id;
+          state.config.collector = target.collector;
+          state.config.minSizeMb = target.minSizeMb;
+          state.config.maxAgeHours = target.maxAgeHours;
+          state.config.dropPct = target.dropPct;
+          state.config.cron = target.cron;
+          syncConfigInputs();
+        }
+        renderAll();
+      }
+
+      function init() {
+        // Populate job selector
+        var sel = document.getElementById('cfgJob');
+        state.fleet.forEach(function (j) {
+          var opt = document.createElement('option');
+          opt.value = j.id;
+          opt.textContent = j.id + ' (' + j.vendor + ')';
+          sel.appendChild(opt);
+        });
+        syncConfigInputs();
+
+        // Fault simulation buttons
+        document.getElementById('btnSimZero').addEventListener('click', function () { triggerSimulation('zero'); });
+        document.getElementById('btnSimDeadman').addEventListener('click', function () { triggerSimulation('deadman'); });
+        document.getElementById('btnSimShrink').addEventListener('click', function () { triggerSimulation('shrink'); });
+        document.getElementById('btnSimReset').addEventListener('click', function () { triggerSimulation('reset'); });
+        document.getElementById('btnBannerReset').addEventListener('click', function () { triggerSimulation('reset'); });
+
+        // Config generator inputs
+        sel.addEventListener('change', function () { selectJob(sel.value); });
+        document.getElementById('cfgCollector').addEventListener('change', function (e) {
+          state.config.collector = e.target.value;
+          renderConfigGenerator();
+        });
+        document.getElementById('cfgCron').addEventListener('change', function (e) {
+          state.config.cron = e.target.value;
+          renderConfigGenerator();
+        });
+        document.getElementById('cfgWebhook').addEventListener('input', function (e) {
+          state.config.webhookUrl = e.target.value.trim() || 'https://hooks.ops.example/backupgrid-alerts';
+          renderConfigGenerator();
+        });
+
+        function bindRangePair(rangeId, numId, key, rechart) {
+          var rEl = document.getElementById(rangeId);
+          var nEl = document.getElementById(numId);
+          rEl.addEventListener('input', function () {
+            var v = Number(rEl.value);
+            nEl.value = v;
+            state.config[key] = v;
+            renderConfigGenerator();
+            if (rechart) renderSvgTrendChart(getAllSnapshots());
+          });
+          nEl.addEventListener('input', function () {
+            var v = Math.max(Number(nEl.min || 1), Math.min(Number(nEl.max || 100000), Number(nEl.value) || 1));
+            state.config[key] = v;
+            if (v <= Number(rEl.max)) rEl.value = v;
+            renderConfigGenerator();
+            if (rechart) renderSvgTrendChart(getAllSnapshots());
+          });
+        }
+
+        bindRangePair('cfgMinSizeRange', 'cfgMinSize', 'minSizeMb', false);
+        bindRangePair('cfgMaxAgeRange', 'cfgMaxAge', 'maxAgeHours', false);
+        bindRangePair('cfgDropPctRange', 'cfgDropPct', 'dropPct', true);
+
+        // Snippet tabs
+        document.querySelectorAll('.cfg-tab').forEach(function (tab) {
+          tab.addEventListener('click', function () {
+            state.activeTab = tab.getAttribute('data-tab');
+            renderConfigGenerator();
+          });
+        });
+
+        // Copy button
+        var copyBtn = document.getElementById('btnCopySnippet');
+        copyBtn.addEventListener('click', function () {
+          var text = document.getElementById('cfgCodeOut').textContent;
+          function done() {
+            copyBtn.textContent = 'Copied!';
+            setTimeout(function () { copyBtn.textContent = 'Copy Snippet'; }, 1500);
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, function () { done(); });
+          } else {
+            done();
+          }
+        });
+
+        renderAll();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>

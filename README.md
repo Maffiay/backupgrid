@@ -1,6 +1,10 @@
 # BackupGrid
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
+
 **Zero-dependency, single-container self-hosted multi-vendor backup audit grid, built-in SMTP report parser, and silent-failure size-anomaly monitor.**
+
+**[Live Interactive Demo](https://maffiay.github.io/backupgrid/)** · **[Quick Start](#30-second-quick-start)** · **[Single Tool Pro (`¥108` / ~$15)](https://mbd.pub/o/bread/YZaZmZ1ubQ==)** · **[All-5 DevOps Pro Suite (`¥198` / ~$27)](https://mbd.pub/o/bread/YZaZmZ1vZA==)**
 
 Stop paying **$240/month + $495 onboarding** for cloud backup report aggregators — and stop trusting green `exit 0` pings that silently back up a **0 KB / 1.4 KB empty dump**.
 
